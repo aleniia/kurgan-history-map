@@ -25,13 +25,14 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
+          from urllib.parse import unquote
           from urllib.request import Request, urlopen
 
           BASE = "https://kurgan-history-map.pages.dev"
           OUT = Path("public")
 
           def download(remote_path, local_path=None):
-              target = OUT / (local_path or remote_path.lstrip("/"))
+              target = OUT / unquote(local_path or remote_path.lstrip("/"))
               target.parent.mkdir(parents=True, exist_ok=True)
               req = Request(BASE + remote_path, headers={"User-Agent": "GitHub-Pages-Kurgan-Map"})
               with urlopen(req, timeout=90) as response:
