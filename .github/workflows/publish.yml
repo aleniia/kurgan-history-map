@@ -1,0 +1,103 @@
+name: Publish Kurgan History Map
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Prepare the static site
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          BASE = "https://kurgan-history-map.pages.dev"
+          OUT = Path("public")
+
+          def download(remote_path, local_path=None):
+              target = OUT / (local_path or remote_path.lstrip("/"))
+              target.parent.mkdir(parents=True, exist_ok=True)
+              req = Request(BASE + remote_path, headers={"User-Agent": "GitHub-Pages-Kurgan-Map"})
+              with urlopen(req, timeout=90) as response:
+                  target.write_bytes(response.read())
+
+          core_files = [
+              ("/", "index.html"),
+              ("/favicon.svg", "favicon.svg"),
+              ("/og.png", "og.png"),
+              ("/api/objects.json", "api/objects.json"),
+              ("/map/index.html", "map/index.html"),
+              ("/map/app.js", "map/app.js"),
+              ("/map/styles.css", "map/styles.css"),
+              ("/map/vendor/leaflet/leaflet.css", "map/vendor/leaflet/leaflet.css"),
+              ("/map/vendor/leaflet/leaflet.js", "map/vendor/leaflet/leaflet.js"),
+              ("/map/vendor/leaflet/LICENSE", "map/vendor/leaflet/LICENSE"),
+              ("/map/vendor/leaflet/images/layers.png", "map/vendor/leaflet/images/layers.png"),
+              ("/map/vendor/leaflet/images/layers-2x.png", "map/vendor/leaflet/images/layers-2x.png"),
+              ("/map/vendor/leaflet/images/marker-icon.png", "map/vendor/leaflet/images/marker-icon.png"),
+              ("/map/vendor/leaflet/images/marker-icon-2x.png", "map/vendor/leaflet/images/marker-icon-2x.png"),
+              ("/map/vendor/leaflet/images/marker-shadow.png", "map/vendor/leaflet/images/marker-shadow.png"),
+          ]
+
+          for remote, local in core_files:
+              download(remote, local)
+
+          data_path = OUT / "api/objects.json"
+          data = json.loads(data_path.read_text(encoding="utf-8"))
+          for item in data["objects"]:
+              for group in item.get("photos", {}).values():
+                  for photo in group:
+                      remote = photo["url"]
+                      download(remote)
+                      photo["url"] = remote.lstrip("/")
+          data_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          for html_path in [OUT / "index.html", OUT / "map/index.html"]:
+              html = html_path.read_text(encoding="utf-8")
+              html = html.replace('href="/favicon.svg"', 'href="./favicon.svg"')
+              html = html.replace('href="/map/', 'href="./map/')
+              html = html.replace('src="/map/', 'src="./map/')
+              html_path.write_text(html, encoding="utf-8")
+
+          app_path = OUT / "map/app.js"
+          app = app_path.read_text(encoding="utf-8")
+          app = app.replace('fetch("/api/objects.json",', 'fetch("./api/objects.json",')
+          app_path.write_text(app, encoding="utf-8")
+          (OUT / ".nojekyll").write_text("", encoding="utf-8")
+          print(f"Prepared {len(data['objects'])} objects")
+          PY
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
