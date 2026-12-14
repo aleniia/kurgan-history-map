@@ -19,6 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Check out TimeBalance source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Prepare the static site
         shell: bash
         run: |
@@ -83,6 +88,13 @@ jobs:
           (OUT / ".nojekyll").write_text("", encoding="utf-8")
           print(f"Prepared {len(data['objects'])} objects")
           PY
+
+      - name: Include TimeBalance planner
+        shell: bash
+        run: |
+          mkdir -p public/timebalance
+          cp timebalance/index.html public/timebalance/index.html
+          test -s public/timebalance/index.html
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
